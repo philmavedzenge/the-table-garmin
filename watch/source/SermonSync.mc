@@ -45,7 +45,10 @@ class SermonSync extends Communications.SyncDelegate {
                 break;
             }
             if (_current != null) {
-                _failed++;  // bad audio id from the catalog: skip it
+                // Bad audio id from the catalog: it can never download, so
+                // drop it from the queue instead of failing every sync.
+                Library.dequeue(_todo[_index]);
+                _failed++;
             }
             _index++;
         }
@@ -75,12 +78,16 @@ class SermonSync extends Communications.SyncDelegate {
     }
 
     function onAudio(code, data) {
+        var ok = code == 200 && data instanceof Media.ContentRef;
+        if (ok) {
+            // Record it even if the sync was stopped meanwhile: the file is
+            // already in media storage and must stay findable and deletable.
+            Library.addDownloaded(_current as Dictionary, (data as Media.ContentRef).getId());
+        }
         if (_stopped) {
             return;
         }
-        if (code == 200 && data instanceof Media.ContentRef) {
-            Library.addDownloaded(_current as Dictionary, (data as Media.ContentRef).getId());
-        } else {
+        if (!ok) {
             _failed++;
         }
         _index++;
