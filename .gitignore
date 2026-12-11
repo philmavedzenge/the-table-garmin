@@ -4,3 +4,5 @@ catalog/out/
 site/
 node_modules/
 .wrangler/
+# Personal icon (third-party branding): kept local, not published
+watch/resources-fr970/
