@@ -13,8 +13,7 @@ module Library {
 
     // Change this to where the catalog JSON is published (must end in "/").
     const CATALOG_URL = "https://philmavedzenge.github.io/the-table-garmin/";
-    // Relay (relay/worker.js) that serves the audio as audio/mp4, which Garmin requires.
-    const AUDIO_HOST = "https://the-table-audio.thetable-sermons.workers.dev/repo/";
+    const AUDIO_HOST = "https://d21kl6o5a7faj0.cloudfront.net/repo/";
 
     function codes(key as String) as Array<String> {
         var v = Application.Storage.getValue(key);

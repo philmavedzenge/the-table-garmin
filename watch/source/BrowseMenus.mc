@@ -19,10 +19,6 @@ function queueSubLabel() as String {
     return Library.queueCodes().size() + " to download";
 }
 
-function yearLabel(y as Dictionary) as String {
-    return "19" + y["y"];
-}
-
 const NOTHING_SELECTED = "Nothing selected yet";
 
 class MessageView extends WatchUi.View {
@@ -43,7 +39,9 @@ class MessageView extends WatchUi.View {
 
 function buildGetSermonsMenu() as WatchUi.Menu2 {
     var m = new WatchUi.Menu2({:title => "Get sermons"});
-    m.addItem(new WatchUi.MenuItem("Browse by year", "Phone needed", :browse, null));
+    m.addItem(new WatchUi.MenuItem("By year", "Phone needed", :year, null));
+    m.addItem(new WatchUi.MenuItem("By title", "A–Z", :letter, null));
+    m.addItem(new WatchUi.MenuItem("By length", "Minutes", :length, null));
     m.addItem(new WatchUi.MenuItem("Selected", queueSubLabel(), :queue, null));
     m.addItem(new WatchUi.MenuItem("Download now", "Uses Wi-Fi", :sync, null));
     return m;
@@ -67,8 +65,12 @@ class GetSermonsDelegate extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
-        if (id == :browse) {
-            new CatalogRequest(["years.json"], "years", method(:onYears)).start();
+        if (id == :year) {
+            new GroupBrowser(self, "years.json", "", "Year").start();
+        } else if (id == :letter) {
+            new GroupBrowser(self, "letters.json", "L-", "Title").start();
+        } else if (id == :length) {
+            new GroupBrowser(self, "lengths.json", "M-", "Length").start();
         } else if (id == :queue) {
             var q = Library.queueCodes();
             if (q.size() == 0) {
@@ -90,15 +92,6 @@ class GetSermonsDelegate extends WatchUi.Menu2InputDelegate {
                 Communications.startSync();
             }
         }
-    }
-
-    function onYears(years as Array) as Void {
-        var menu = new WatchUi.Menu2({:title => "Year"});
-        for (var i = 0; i < years.size(); i++) {
-            var y = years[i] as Dictionary;
-            menu.addItem(new WatchUi.MenuItem(yearLabel(y), y["n"] + " sermons", y, null));
-        }
-        WatchUi.switchToView(menu, new YearDelegate(self), WatchUi.SLIDE_LEFT);
     }
 }
 
@@ -176,30 +169,62 @@ class LoadingDelegate extends WatchUi.BehaviorDelegate {
     }
 }
 
-// ---------- Year -> sermons ----------
+// ---------- Group (year / letter / length) -> sermons ----------
 
-class YearDelegate extends WatchUi.Menu2InputDelegate {
+// Loads a catalog index (years.json, letters.json or lengths.json), shows
+// its groups, and opens the chosen group as one list of sermons. Group
+// pages are named <prefix><key>-<page>.json.
+class GroupBrowser {
     private var _root as GetSermonsDelegate;
-    private var _year as Dictionary? = null;
+    private var _index as String;
+    private var _prefix as String;
+    private var _title as String;
 
-    function initialize(root as GetSermonsDelegate) {
+    function initialize(root as GetSermonsDelegate, index as String, prefix as String, title as String) {
+        _root = root;
+        _index = index;
+        _prefix = prefix;
+        _title = title;
+    }
+
+    function start() as Void {
+        new CatalogRequest([_index], "groups", method(:onGroups)).start();
+    }
+
+    function onGroups(groups as Array) as Void {
+        var menu = new WatchUi.Menu2({:title => _title});
+        for (var i = 0; i < groups.size(); i++) {
+            var g = groups[i] as Dictionary;
+            menu.addItem(new WatchUi.MenuItem(g["label"] as String, g["n"] + " sermons", g, null));
+        }
+        WatchUi.switchToView(menu, new GroupDelegate(_root, _prefix), WatchUi.SLIDE_LEFT);
+    }
+}
+
+class GroupDelegate extends WatchUi.Menu2InputDelegate {
+    private var _root as GetSermonsDelegate;
+    private var _prefix as String;
+    private var _label as String = "";
+
+    function initialize(root as GetSermonsDelegate, prefix as String) {
         Menu2InputDelegate.initialize();
         _root = root;
+        _prefix = prefix;
     }
 
-    // The catalog is stored in pages; load them all and show the whole year.
+    // The catalog is stored in pages; load them all and show one list.
     function onSelect(item as WatchUi.MenuItem) as Void {
-        var y = item.getId() as Dictionary;
-        _year = y;
+        var g = item.getId() as Dictionary;
+        _label = g["label"] as String;
         var paths = [] as Array<String>;
-        for (var p = 1; p <= (y["p"] as Number); p++) {
-            paths.add(y["y"] + "-" + p + ".json");
+        for (var p = 1; p <= (g["p"] as Number); p++) {
+            paths.add(_prefix + g["k"] + "-" + p + ".json");
         }
-        new CatalogRequest(paths, "s", method(:onYearLoaded)).start();
+        new CatalogRequest(paths, "s", method(:onLoaded)).start();
     }
 
-    function onYearLoaded(list as Array) as Void {
-        var menu = newScrollMenu(yearLabel(_year as Dictionary));
+    function onLoaded(list as Array) as Void {
+        var menu = newScrollMenu(_label);
         for (var i = 0; i < list.size(); i++) {
             var s = list[i] as Dictionary;
             var code = s["c"] as String;
