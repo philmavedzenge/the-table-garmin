@@ -8,7 +8,6 @@ and writes small JSON files, grouped three ways:
   out/lengths.json   same, k = start of a length band in minutes
   out/<prefix><k>-<page>.json  {"s": [...]} pages of up to PAGE_SIZE sermons,
                      prefix "" for years (65-1.json), "L-" letters, "M-" lengths
-  out/hashes.txt     every audio hash, one per line (the relay's allowlist)
 
 Each sermon: {"c": code, "t": title, "p": place, "m": minutes, "h": hash}
 The audio URL is https://d21kl6o5a7faj0.cloudfront.net/repo/ + h[0:3] + "/" + h + ".m4a"
@@ -25,7 +24,7 @@ import time
 import urllib.request
 
 ENDPOINT = "https://branham.org/branham/messageaudio.aspx/wmSearchByYear"
-# Same layout as relay/worker.js PATH_RE and Library.audioUrl on the watch.
+# Same layout as Library.audioUrl / isValidHash on the watch.
 AUDIO_RE = re.compile(r"https://d21kl6o5a7faj0\.cloudfront\.net/repo/([0-9a-f]{3})/([0-9a-f]{128})\.m4a")
 YEARS = [f"{y:02d}" for y in range(47, 66)]
 PAGE_SIZE = 30
@@ -81,7 +80,7 @@ def parse(block_html):
 # Length bands (minutes, inclusive): sized so no list is too long for the watch.
 BANDS = [(0, 29), (30, 49), (50, 59), (60, 69), (70, 79), (80, 89), (90, 99),
          (100, 109), (110, 119), (120, 129), (130, 139), (140, 9999)]
-OUTPUT_RE = re.compile(r"((L-[A-Z]|M-\d+|\d{2})-\d+|years|letters|lengths)\.json|hashes\.txt")
+OUTPUT_RE = re.compile(r"((L-[A-Z]|M-\d+|\d{2})-\d+|years|letters|lengths)\.json|hashes\.txt")  # hashes.txt: retired relay allowlist
 
 
 def sort_title(title):
@@ -144,8 +143,6 @@ def main(out_dir):
         for lo, hi in BANDS
     ])
 
-    with open(os.path.join(out_dir, "hashes.txt"), "w", encoding="ascii", newline="\n") as f:
-        f.write("\n".join(s["h"] for s in everything) + "\n")
     print(f"Total: {len(everything)}")
 
 
