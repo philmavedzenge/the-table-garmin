@@ -2,3 +2,5 @@ keys/
 watch/bin/
 catalog/out/
 site/
+node_modules/
+.wrangler/
