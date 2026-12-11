@@ -1,0 +1,90 @@
+import Toybox.Communications;
+import Toybox.Lang;
+import Toybox.Media;
+import Toybox.PersistedContent;
+
+// Runs while the watch is in sync mode (Wi-Fi on). Downloads every queued
+// sermon, one at a time, straight into the watch's encrypted media storage.
+class SermonSync extends Communications.SyncDelegate {
+
+    private var _todo as Array<String> = [] as Array<String>;
+    private var _index as Number = 0;
+    private var _failed as Number = 0;
+    private var _current as Dictionary? = null;
+    private var _stopped as Boolean = false;
+
+    function initialize() {
+        SyncDelegate.initialize();
+    }
+
+    function isSyncNeeded() as Boolean {
+        return Library.queueCodes().size() > 0;
+    }
+
+    function onStartSync() as Void {
+        _todo = Library.queueCodes();
+        _index = 0;
+        _failed = 0;
+        _stopped = false;
+        downloadNext();
+    }
+
+    function onStopSync() as Void {
+        _stopped = true;
+        Communications.cancelAllRequests();
+        Communications.notifySyncComplete(null);
+    }
+
+    private function downloadNext() as Void {
+        if (_stopped) {
+            return;
+        }
+        while (_index < _todo.size()) {
+            _current = Library.getQueued(_todo[_index]);
+            if (_current != null && Library.isValidHash(_current["h"])) {
+                break;
+            }
+            if (_current != null) {
+                _failed++;  // bad audio id from the catalog: skip it
+            }
+            _index++;
+        }
+        if (_index >= _todo.size()) {
+            Communications.notifySyncComplete(_failed == 0 ? null : _failed + " sermon(s) failed. Try again.");
+            return;
+        }
+        var opts = {
+            :method => Communications.HTTP_REQUEST_METHOD_GET,
+            :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_AUDIO,
+            :mediaEncoding => Media.ENCODING_M4A,
+            :fileDownloadProgressCallback => method(:onProgress)
+        };
+        // The SDK's callback type leaves out ContentRef (what audio downloads
+        // actually return), so cast the callback to the declared type.
+        var cb = method(:onAudio) as Method(responseCode as Number, data as Null or ByteArray or Dictionary or String or PersistedContent.Iterator) as Void;
+        Communications.makeWebRequest(Library.audioUrl((_current as Dictionary)["h"] as String), null, opts, cb);
+    }
+
+    function onProgress(bytes as Number, total as Number?) as Void {
+        if (_stopped) {
+            return;
+        }
+        var part = (total == null || total == 0) ? 0.0 : bytes.toFloat() / total;
+        var pct = ((_index + part) * 100 / _todo.size()).toNumber();
+        Communications.notifySyncProgress(pct > 99 ? 99 : pct);
+    }
+
+    function onAudio(code, data) {
+        if (_stopped) {
+            return;
+        }
+        if (code == 200 && data instanceof Media.ContentRef) {
+            Library.addDownloaded(_current as Dictionary, (data as Media.ContentRef).getId());
+        } else {
+            _failed++;
+        }
+        _index++;
+        Communications.notifySyncProgress(_index * 100 / _todo.size());
+        downloadNext();
+    }
+}
