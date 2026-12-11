@@ -5,6 +5,7 @@ and writes small JSON files:
 
   out/years.json            {"ps": 30, "years": [{"y": "65", "n": 53, "p": 2}, ...]}
   out/65-1.json, 65-2.json  {"s": [...]} pages of up to PAGE_SIZE sermons
+  out/hashes.txt            every audio hash, one per line (the relay's allowlist)
 
 Each sermon: {"c": code, "t": title, "p": place, "m": minutes, "h": hash}
 The audio URL is https://d21kl6o5a7faj0.cloudfront.net/repo/ + h[0:3] + "/" + h + ".m4a"
@@ -21,7 +22,8 @@ import time
 import urllib.request
 
 ENDPOINT = "https://branham.org/branham/messageaudio.aspx/wmSearchByYear"
-AUDIO_RE = re.compile(r"https://d21kl6o5a7faj0\.cloudfront\.net/repo/([0-9a-f]{3})/([0-9a-f]+)\.m4a")
+# Same layout as relay/worker.js PATH_RE and Library.audioUrl on the watch.
+AUDIO_RE = re.compile(r"https://d21kl6o5a7faj0\.cloudfront\.net/repo/([0-9a-f]{3})/([0-9a-f]{128})\.m4a")
 YEARS = [f"{y:02d}" for y in range(47, 66)]
 PAGE_SIZE = 30
 
@@ -76,9 +78,10 @@ def parse(block_html):
 def main(out_dir):
     os.makedirs(out_dir, exist_ok=True)
     for name in os.listdir(out_dir):  # drop pages left over from a bigger year
-        if name.endswith(".json"):
+        if re.fullmatch(r"(\d{2}-\d+|years)\.json|hashes\.txt", name):
             os.remove(os.path.join(out_dir, name))
     years = []
+    hashes = []
     total = 0
     for yy in reversed(YEARS):  # newest first, as the watch lists them
         sermons = parse(fetch_year(yy))
@@ -90,10 +93,13 @@ def main(out_dir):
         if sermons:
             years.append({"y": yy, "n": len(sermons), "p": len(pages)})
         total += len(sermons)
+        hashes.extend(s["h"] for s in sermons)
         print(f"19{yy}: {len(sermons)} sermons, {len(pages)} pages")
         time.sleep(1)  # be gentle with branham.org
     if total < 1000:
         sys.exit(f"Only {total} sermons parsed; page layout may have changed. Not publishing.")
+    with open(os.path.join(out_dir, "hashes.txt"), "w", encoding="ascii", newline="\n") as f:
+        f.write("\n".join(hashes) + "\n")
     with open(os.path.join(out_dir, "years.json"), "w", encoding="utf-8") as f:
         json.dump({"ps": PAGE_SIZE, "years": years}, f, separators=(",", ":"))
     print(f"Total: {total}")

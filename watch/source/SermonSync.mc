@@ -81,8 +81,14 @@ class SermonSync extends Communications.SyncDelegate {
     }
 
     function onAudio(code, data) {
-        // A ContentRef means the file is stored, whatever the status code.
-        var ok = data instanceof Media.ContentRef;
+        var ok = (code == 200 || code == 206) && data instanceof Media.ContentRef;
+        if (!ok && data instanceof Media.ContentRef) {
+            // Stored, but from an error response: it won't play, so remove it.
+            try {
+                Media.deleteCachedItem(data as Media.ContentRef);
+            } catch (e) {
+            }
+        }
         if (ok) {
             // Record it even if the sync was stopped meanwhile: the file is
             // already in media storage and must stay findable and deletable.
