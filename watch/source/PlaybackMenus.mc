@@ -5,16 +5,16 @@ import Toybox.WatchUi;
 // "My sermons": what's on the watch, with where you stopped. Pick one to
 // resume, restart or delete it.
 
-function buildMySermonsMenu() as WatchUi.Menu2 {
-    var m = new WatchUi.Menu2({:title => "The Table"});
+function buildMySermonsMenu() as WatchUi.CustomMenu {
+    var m = newScrollMenu("The Table");
     var lib = Library.libCodes();
     for (var i = 0; i < lib.size(); i++) {
         var s = Library.getSermon(lib[i]);
         if (s != null) {
-            m.addItem(new WatchUi.MenuItem(lib[i] + " " + s["t"], Library.status(s), lib[i], null));
+            m.addItem(new ScrollItem(lib[i], lib[i] + " " + s["t"], Library.status(s), false, false));
         }
     }
-    m.addItem(new WatchUi.MenuItem("Get sermons…", lib.size() == 0 ? "None on watch yet" : null, :get, null));
+    m.addItem(new ScrollItem(:get, "Get sermons…", lib.size() == 0 ? "None on watch yet" : null, false, false));
     return m;
 }
 

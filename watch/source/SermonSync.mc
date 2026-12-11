@@ -12,6 +12,7 @@ class SermonSync extends Communications.SyncDelegate {
     private var _failed as Number = 0;
     private var _current as Dictionary? = null;
     private var _stopped as Boolean = false;
+    private var _lastError as Number? = null;
 
     function initialize() {
         SyncDelegate.initialize();
@@ -25,6 +26,7 @@ class SermonSync extends Communications.SyncDelegate {
         _todo = Library.queueCodes();
         _index = 0;
         _failed = 0;
+        _lastError = null;
         _stopped = false;
         downloadNext();
     }
@@ -53,7 +55,8 @@ class SermonSync extends Communications.SyncDelegate {
             _index++;
         }
         if (_index >= _todo.size()) {
-            Communications.notifySyncComplete(_failed == 0 ? null : _failed + " sermon(s) failed. Try again.");
+            Communications.notifySyncComplete(_failed == 0 ? null
+                : _failed + " failed" + (_lastError == null ? "" : " (error " + _lastError + ")"));
             return;
         }
         var opts = {
@@ -78,7 +81,8 @@ class SermonSync extends Communications.SyncDelegate {
     }
 
     function onAudio(code, data) {
-        var ok = code == 200 && data instanceof Media.ContentRef;
+        // A ContentRef means the file is stored, whatever the status code.
+        var ok = data instanceof Media.ContentRef;
         if (ok) {
             // Record it even if the sync was stopped meanwhile: the file is
             // already in media storage and must stay findable and deletable.
@@ -89,6 +93,7 @@ class SermonSync extends Communications.SyncDelegate {
         }
         if (!ok) {
             _failed++;
+            _lastError = code;
         }
         _index++;
         Communications.notifySyncProgress(_index * 100 / _todo.size());

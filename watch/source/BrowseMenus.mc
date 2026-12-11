@@ -75,11 +75,11 @@ class GetSermonsDelegate extends WatchUi.Menu2InputDelegate {
                 showMessage(NOTHING_SELECTED);
                 return;
             }
-            var menu = new WatchUi.CheckboxMenu({:title => "Selected"});
+            var menu = newScrollMenu("Selected");
             for (var i = 0; i < q.size(); i++) {
                 var s = Library.getQueued(q[i]);
                 if (s != null) {
-                    menu.addItem(new WatchUi.CheckboxMenuItem(q[i] + " " + s["t"], s["m"] + " min · untick to remove", q[i], true, null));
+                    menu.addItem(new ScrollItem(q[i], q[i] + " " + s["t"], s["m"] + " min · untick to remove", true, true));
                 }
             }
             WatchUi.pushView(menu, new QueueDelegate(self), WatchUi.SLIDE_LEFT);
@@ -206,13 +206,13 @@ class YearDelegate extends WatchUi.Menu2InputDelegate {
     function onPage(list as Array, doc as Dictionary) as Void {
         var y = _year as Dictionary;
         var title = yearLabel(y) + ((y["p"] as Number) > 1 ? " (" + _page + ")" : "");
-        var menu = new WatchUi.CheckboxMenu({:title => title});
+        var menu = newScrollMenu(title);
         for (var i = 0; i < list.size(); i++) {
             var s = list[i] as Dictionary;
             var code = s["c"] as String;
             var onWatch = Library.isOnWatch(code);
             var sub = onWatch ? "On watch" : s["p"] + " · " + s["m"] + " min";
-            menu.addItem(new WatchUi.CheckboxMenuItem(code + " " + s["t"], sub, s, onWatch || Library.isQueued(code), null));
+            menu.addItem(new ScrollItem(s, code + " " + s["t"], sub, true, onWatch || Library.isQueued(code)));
         }
         WatchUi.switchToView(menu, new SermonPickDelegate(_root), WatchUi.SLIDE_LEFT);
     }
@@ -242,15 +242,16 @@ class SermonPickDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
-        var box = item as WatchUi.CheckboxMenuItem;
+        var box = item as ScrollItem;
         var s = box.getId() as Dictionary;
         var code = s["c"] as String;
+        box.toggle();
         if (Library.isOnWatch(code)) {
-            box.setChecked(true);
+            box.setOn(true);
             showMessage("Already on watch");
-        } else if (box.isChecked()) {
+        } else if (box.isOn()) {
             if (!Library.isValidHash(s["h"])) {
-                box.setChecked(false);
+                box.setOn(false);
                 showMessage("Can't download this one");
                 return;
             }
@@ -271,12 +272,12 @@ class QueueDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
-        var box = item as WatchUi.CheckboxMenuItem;
+        var box = item as ScrollItem;
         var code = box.getId() as String;
-        if (box.isChecked()) {
+        if (box.toggle()) {
             // Re-ticked after unticking: the queued details were deleted, so
             // it has to be picked again from the year list.
-            box.setChecked(false);
+            box.setOn(false);
             showMessage("Pick it again under Browse");
         } else {
             Library.dequeue(code);
