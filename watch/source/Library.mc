@@ -67,6 +67,86 @@ module Library {
         dequeue(code);
     }
 
+    // Downloads are saved by a separate background task, and this part of
+    // the app may not see its saved list until the watch reloads it. The
+    // media storage itself is always current, so add any sermon found there
+    // that the list is missing. Each file's title tag reads like
+    // "47-0412 Faith Is The Substance VGR".
+    function reconcile() as Void {
+        var lib = libCodes();
+        var known = {};
+        for (var i = 0; i < lib.size(); i++) {
+            var s = getSermon(lib[i]);
+            if (s != null) {
+                known[s["id"]] = true;
+            }
+        }
+        var changed = false;
+        var it = Media.getContentRefIter({:contentType => Media.CONTENT_TYPE_AUDIO});
+        var ref = it.next();
+        while (ref != null) {
+            var id = ref.getId();
+            if (!known.hasKey(id)) {
+                var title = null;
+                try {
+                    title = Media.getCachedContentObj(ref).getMetadata().title;
+                } catch (e) {
+                }
+                var code = codeFromTitle(title);
+                if (code != null && lib.indexOf(code) < 0) {
+                    var q = getQueued(code);
+                    Application.Storage.setValue("s:" + code, {
+                        "c" => code,
+                        "t" => q != null ? q["t"] : cleanTitle(title as String, code),
+                        "p" => q != null ? q["p"] : "",
+                        "m" => q != null ? q["m"] : 0,
+                        "id" => id, "pos" => 0, "done" => false
+                    });
+                    lib.add(code);
+                    changed = true;
+                    if (q != null) {
+                        dequeue(code);
+                    }
+                }
+            }
+            ref = it.next();
+        }
+        if (changed) {
+            Application.Storage.setValue("lib", sortNewestFirst(lib));
+        }
+    }
+
+    // "47-0412 Faith Is The Substance VGR" -> "47-0412"; null if no code.
+    function codeFromTitle(title) as String? {
+        if (!(title instanceof String) || title.length() < 7) {
+            return null;
+        }
+        var sp = title.find(" ");
+        var code = sp == null ? title : title.substring(0, sp);
+        var chars = code.toCharArray();
+        if (chars.size() < 7 || chars[2] != '-') {
+            return null;
+        }
+        for (var i = 0; i < 7; i++) {
+            if (i != 2 && (chars[i] < '0' || chars[i] > '9')) {
+                return null;
+            }
+        }
+        return code;
+    }
+
+    // "47-0412 Faith Is The Substance VGR" -> "Faith Is The Substance"
+    function cleanTitle(title as String, code as String) as String {
+        var t = title.substring(code.length(), title.length());
+        if (t.length() > 4 && t.substring(t.length() - 4, t.length()).equals(" VGR")) {
+            t = t.substring(0, t.length() - 4);
+        }
+        while (t.length() > 0 && t.substring(0, 1).equals(" ")) {
+            t = t.substring(1, t.length());
+        }
+        return t;
+    }
+
     function deleteSermon(code as String) as Void {
         var s = getSermon(code);
         if (s != null) {
@@ -181,9 +261,10 @@ module Library {
 
     function status(s as Dictionary) as String {
         var mins = s["m"] as Number;
-        if (s["done"] == true) { return "Heard · " + mins + " min"; }
+        var len = mins > 0 ? " · " + mins + " min" : "";
+        if (s["done"] == true) { return "Heard" + len; }
         var pos = s["pos"] as Number;
-        if (pos > 0) { return fmtTime(pos) + " / " + fmtTime(mins * 60); }
-        return "New · " + mins + " min";
+        if (pos > 0) { return mins > 0 ? fmtTime(pos) + " / " + fmtTime(mins * 60) : "At " + fmtTime(pos); }
+        return "New" + len;
     }
 }

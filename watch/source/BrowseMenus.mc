@@ -68,7 +68,7 @@ class GetSermonsDelegate extends WatchUi.Menu2InputDelegate {
     function onSelect(item as WatchUi.MenuItem) as Void {
         var id = item.getId();
         if (id == :browse) {
-            new CatalogRequest("years.json", "years", method(:onYears)).start();
+            new CatalogRequest(["years.json"], "years", method(:onYears)).start();
         } else if (id == :queue) {
             var q = Library.queueCodes();
             if (q.size() == 0) {
@@ -92,40 +92,43 @@ class GetSermonsDelegate extends WatchUi.Menu2InputDelegate {
         }
     }
 
-    function onYears(years as Array, doc as Dictionary) as Void {
-        var ps = doc["ps"];
-        var pageSize = ps instanceof Number ? ps : 30;
+    function onYears(years as Array) as Void {
         var menu = new WatchUi.Menu2({:title => "Year"});
         for (var i = 0; i < years.size(); i++) {
             var y = years[i] as Dictionary;
-            y["ps"] = pageSize;
             menu.addItem(new WatchUi.MenuItem(yearLabel(y), y["n"] + " sermons", y, null));
         }
         WatchUi.switchToView(menu, new YearDelegate(self), WatchUi.SLIDE_LEFT);
     }
 }
 
-// ---------- Loading a catalog file ----------
+// ---------- Loading catalog files ----------
 
-// Fetches one catalog file behind a spinner. On success the callback gets
-// the Array under `key` (and the whole document) and should switchToView
-// over the spinner. On failure the spinner is closed and an error shown.
-// If the user backs out, any late reply is ignored.
+// Fetches one or more catalog files in turn behind a spinner and joins the
+// Arrays found under `key`. On success the callback gets the joined Array
+// and should switchToView over the spinner. On failure the spinner is
+// closed and an error shown. If the user backs out, late replies are ignored.
 class CatalogRequest {
-    private var _path as String;
+    private var _paths as Array<String>;
     private var _key as String;
     private var _cb as Method;
     private var _cancelled as Boolean = false;
+    private var _next as Number = 0;
+    private var _items as Array = [];
 
-    function initialize(path as String, key as String, cb as Method) {
-        _path = path;
+    function initialize(paths as Array<String>, key as String, cb as Method) {
+        _paths = paths;
         _key = key;
         _cb = cb;
     }
 
     function start() as Void {
         WatchUi.pushView(new WatchUi.ProgressBar("Loading…", null), new LoadingDelegate(self), WatchUi.SLIDE_IMMEDIATE);
-        Communications.makeWebRequest(Library.CATALOG_URL + _path, null, {
+        fetchNext();
+    }
+
+    private function fetchNext() as Void {
+        Communications.makeWebRequest(Library.CATALOG_URL + _paths[_next], null, {
             :method => Communications.HTTP_REQUEST_METHOD_GET,
             :responseType => Communications.HTTP_RESPONSE_CONTENT_TYPE_JSON
         }, method(:onResponse));
@@ -148,7 +151,13 @@ class CatalogRequest {
                 : "Couldn't load list (" + code + ")");
             return;
         }
-        _cb.invoke(list, data);
+        _items.addAll(list);
+        _next++;
+        if (_next < _paths.size()) {
+            fetchNext();
+        } else {
+            _cb.invoke(_items);
+        }
     }
 }
 
@@ -167,46 +176,30 @@ class LoadingDelegate extends WatchUi.BehaviorDelegate {
     }
 }
 
-// ---------- Year -> pages -> sermons ----------
+// ---------- Year -> sermons ----------
 
 class YearDelegate extends WatchUi.Menu2InputDelegate {
     private var _root as GetSermonsDelegate;
     private var _year as Dictionary? = null;
-    private var _page as Number = 1;
 
     function initialize(root as GetSermonsDelegate) {
         Menu2InputDelegate.initialize();
         _root = root;
     }
 
+    // The catalog is stored in pages; load them all and show the whole year.
     function onSelect(item as WatchUi.MenuItem) as Void {
         var y = item.getId() as Dictionary;
-        var pages = y["p"] as Number;
-        if (pages == 1) {
-            openPage(y, 1);
-            return;
-        }
-        // Several pages: show "1–30", "31–60", ...
-        var total = y["n"] as Number;
-        var size = y["ps"] as Number;
-        var menu = new WatchUi.Menu2({:title => yearLabel(y)});
-        for (var p = 1; p <= pages; p++) {
-            var to = p * size > total ? total : p * size;
-            menu.addItem(new WatchUi.MenuItem(((p - 1) * size + 1) + "–" + to, null, p, null));
-        }
-        WatchUi.pushView(menu, new PageDelegate(self, y), WatchUi.SLIDE_LEFT);
-    }
-
-    function openPage(y as Dictionary, page as Number) as Void {
         _year = y;
-        _page = page;
-        new CatalogRequest(y["y"] + "-" + page + ".json", "s", method(:onPage)).start();
+        var paths = [] as Array<String>;
+        for (var p = 1; p <= (y["p"] as Number); p++) {
+            paths.add(y["y"] + "-" + p + ".json");
+        }
+        new CatalogRequest(paths, "s", method(:onYearLoaded)).start();
     }
 
-    function onPage(list as Array, doc as Dictionary) as Void {
-        var y = _year as Dictionary;
-        var title = yearLabel(y) + ((y["p"] as Number) > 1 ? " (" + _page + ")" : "");
-        var menu = newScrollMenu(title);
+    function onYearLoaded(list as Array) as Void {
+        var menu = newScrollMenu(yearLabel(_year as Dictionary));
         for (var i = 0; i < list.size(); i++) {
             var s = list[i] as Dictionary;
             var code = s["c"] as String;
@@ -215,21 +208,6 @@ class YearDelegate extends WatchUi.Menu2InputDelegate {
             menu.addItem(new ScrollItem(s, code + " " + s["t"], sub, true, onWatch || Library.isQueued(code)));
         }
         WatchUi.switchToView(menu, new SermonPickDelegate(_root), WatchUi.SLIDE_LEFT);
-    }
-}
-
-class PageDelegate extends WatchUi.Menu2InputDelegate {
-    private var _yearDelegate as YearDelegate;
-    private var _year as Dictionary;
-
-    function initialize(yd as YearDelegate, year as Dictionary) {
-        Menu2InputDelegate.initialize();
-        _yearDelegate = yd;
-        _year = year;
-    }
-
-    function onSelect(item as WatchUi.MenuItem) as Void {
-        _yearDelegate.openPage(_year, item.getId() as Number);
     }
 }
 

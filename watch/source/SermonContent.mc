@@ -41,6 +41,7 @@ class SermonIterator extends Media.ContentIterator {
 
     function initialize() {
         ContentIterator.initialize();
+        Library.reconcile();
         _codes = Library.libCodes();
         var cur = Library.currentCode();
         if (cur != null) {

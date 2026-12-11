@@ -6,6 +6,7 @@ import Toybox.WatchUi;
 // resume, restart or delete it.
 
 function buildMySermonsMenu() as WatchUi.CustomMenu {
+    Library.reconcile();
     var m = newScrollMenu("The Table");
     var lib = Library.libCodes();
     for (var i = 0; i < lib.size(); i++) {
