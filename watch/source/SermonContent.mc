@@ -124,8 +124,11 @@ class SermonIterator extends Media.ContentIterator {
             Media.PLAYBACK_CONTROL_LIBRARY,
             Media.PLAYBACK_CONTROL_SOURCE
         ];
-        p.skipBackwardTimeDelta = 15;
-        p.skipForwardTimeDelta = 30;
+        // Custom skip lengths need Connect IQ 4.2.4; older watches use their defaults.
+        if (p has :skipBackwardTimeDelta) {
+            p.skipBackwardTimeDelta = 15;
+            p.skipForwardTimeDelta = 30;
+        }
         p.attemptSkipAfterThumbsDown = false;
         p.requirePlaybackNotification = false;
         p.skipPreviousThreshold = 5;

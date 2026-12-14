@@ -7,10 +7,31 @@ import Toybox.WatchUi;
 // Menus whose highlighted row scrolls long sermon titles sideways
 // (a marquee), since the standard menus cut them off.
 
+// Sizes follow each watch's fonts and screen (218 to 486 pixels wide), so
+// the same menus fit every supported music watch.
+module Layout {
+    // Scale a length designed for the 454-pixel FR970 screen.
+    function px(n as Number) as Number {
+        var v = n * System.getDeviceSettings().screenWidth / 454;
+        return v < 1 ? 1 : v;
+    }
+
+    function isRound() as Boolean {
+        return System.getDeviceSettings().screenShape == System.SCREEN_SHAPE_ROUND;
+    }
+
+    // Left/right text margin: round screens need more room at the edges.
+    function margin() as Number {
+        return isRound() ? px(36) : px(12);
+    }
+}
+
 function newScrollMenu(title as String) as WatchUi.CustomMenu {
-    return new WatchUi.CustomMenu(80, Graphics.COLOR_BLACK, {
+    var sub = Graphics.getFontHeight(Graphics.FONT_XTINY);
+    var pad = Layout.px(16);
+    return new WatchUi.CustomMenu(Graphics.getFontHeight(Graphics.FONT_TINY) + sub + pad, Graphics.COLOR_BLACK, {
         :title => new MenuTitle(title),
-        :focusItemHeight => 110
+        :focusItemHeight => Graphics.getFontHeight(Graphics.FONT_SMALL) + sub + pad * 2
     });
 }
 
@@ -54,24 +75,26 @@ class ScrollItem extends WatchUi.CustomMenuItem {
         var w = dc.getWidth();
         var h = dc.getHeight();
         var focused = isFocused();
-        var left = 36;
-        var right = 30;
+        var left = Layout.margin();
+        var right = Layout.margin();
 
         if (_hasBox) {
-            var size = 26;
+            var size = Layout.px(26);
             var by = (h - size) / 2;
-            dc.setPenWidth(3);
+            var r = Layout.px(5);
+            dc.setPenWidth(Layout.px(3));
             dc.setColor(_on ? 0xC8A04A : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
             if (_on) {
-                dc.fillRoundedRectangle(left, by, size, size, 5);
+                dc.fillRoundedRectangle(left, by, size, size, r);
                 dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);
-                dc.drawLine(left + 6, by + 13, left + 11, by + 19);
-                dc.drawLine(left + 11, by + 19, left + 20, by + 7);
+                // Tick mark, as fractions of the box so it scales.
+                dc.drawLine(left + size * 6 / 26, by + size / 2, left + size * 11 / 26, by + size * 19 / 26);
+                dc.drawLine(left + size * 11 / 26, by + size * 19 / 26, left + size * 20 / 26, by + size * 7 / 26);
             } else {
-                dc.drawRoundedRectangle(left, by, size, size, 5);
+                dc.drawRoundedRectangle(left, by, size, size, r);
             }
             dc.setPenWidth(1);
-            left += size + 14;
+            left += size + Layout.px(14);
         }
 
         var avail = w - left - right;
@@ -85,7 +108,7 @@ class ScrollItem extends WatchUi.CustomMenuItem {
         var tw = dc.getTextWidthInPixels(_label, font);
         dc.setClip(left, top, avail, fh);
         if (focused && tw > avail) {
-            var gap = 60;
+            var gap = Layout.px(60);
             var off = Marquee.offset(self, tw + gap);
             dc.drawText(left - off, top, font, _label, Graphics.TEXT_JUSTIFY_LEFT);
             dc.drawText(left - off + tw + gap, top, font, _label, Graphics.TEXT_JUSTIFY_LEFT);
@@ -108,7 +131,7 @@ class ScrollItem extends WatchUi.CustomMenuItem {
 // pause again. Redraws are only scheduled while a long row is on screen.
 module Marquee {
     const PAUSE_MS = 1200;
-    const PX_PER_SEC = 70;
+    const PX_PER_SEC = 70;  // on a 454-pixel screen; scaled per watch
 
     var _item as Object? = null;
     var _start as Number = 0;
@@ -121,9 +144,10 @@ module Marquee {
             _item = item;
             _start = now;
         }
-        var cycleMs = PAUSE_MS + cycle * 1000 / PX_PER_SEC;
+        var speed = Layout.px(PX_PER_SEC);
+        var cycleMs = PAUSE_MS + cycle * 1000 / speed;
         var t = (now - _start) % cycleMs;
-        return t < PAUSE_MS ? 0 : (t - PAUSE_MS) * PX_PER_SEC / 1000;
+        return t < PAUSE_MS ? 0 : (t - PAUSE_MS) * speed / 1000;
     }
 
     function scheduleRedraw() as Void {
