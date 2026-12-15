@@ -3,8 +3,8 @@ import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.WatchUi;
 
-// "Get sermons": browse the catalog by year, tick sermons to queue them,
-// then download the queue over Wi-Fi. Catalog lists come through the phone
+// "Get sermons": browse the catalog by year, title or length, tick sermons
+// to queue them, then download the queue over Wi-Fi from the Selected list. Catalog lists come through the phone
 // (Garmin Connect app), so the phone must be connected while browsing.
 
 function showMessage(text as String) as Void {
@@ -20,6 +20,17 @@ function queueSubLabel() as String {
 }
 
 const NOTHING_SELECTED = "Nothing selected yet";
+
+// Replaces the loading spinner with a loaded list, or closes the spinner with
+// a message if the catalog gave nothing usable (an empty menu shows blank).
+function showLoaded(menu as WatchUi.Menu2, rows as Number, delegate as WatchUi.Menu2InputDelegate) as Void {
+    if (rows == 0) {
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        showMessage("Nothing to show");
+        return;
+    }
+    WatchUi.switchToView(menu, delegate, WatchUi.SLIDE_LEFT);
+}
 
 class MessageView extends WatchUi.View {
     private var _text as String;
@@ -43,16 +54,18 @@ function buildGetSermonsMenu() as WatchUi.Menu2 {
     m.addItem(new WatchUi.MenuItem("By title", "A–Z", :letter, null));
     m.addItem(new WatchUi.MenuItem("By length", "Minutes", :length, null));
     m.addItem(new WatchUi.MenuItem("Selected", queueSubLabel(), :queue, null));
-    m.addItem(new WatchUi.MenuItem("Download now", "Uses Wi-Fi", :sync, null));
     return m;
 }
 
 class GetSermonsDelegate extends WatchUi.Menu2InputDelegate {
     private var _menu as WatchUi.Menu2;
+    private var _fromList as Boolean;
 
-    function initialize(menu as WatchUi.Menu2) {
+    // fromList: opened from the sermons list rather than from "Add music".
+    function initialize(menu as WatchUi.Menu2, fromList as Boolean) {
         Menu2InputDelegate.initialize();
         _menu = menu;
+        _fromList = fromList;
     }
 
     // Keep the "Selected" count current when coming back from a submenu.
@@ -73,25 +86,41 @@ class GetSermonsDelegate extends WatchUi.Menu2InputDelegate {
             new GroupBrowser(self, "lengths.json", "M-", "Length").start();
         } else if (id == :queue) {
             var q = Library.queueCodes();
-            if (q.size() == 0) {
+            var menu = new ScrollMenu("Selected");
+            var rows = 0;
+            for (var i = 0; i < q.size(); i++) {
+                var s = Library.getQueued(q[i]);
+                if (s == null) {
+                    Library.dequeue(q[i]);  // details lost: can't download it
+                    continue;
+                }
+                menu.addItem(new ScrollItem(q[i], Library.label(q[i], s), (s["m"] instanceof Number ? s["m"] + " min · " : "") + "untick to remove", true, true));
+                rows++;
+            }
+            if (rows == 0) {
+                refresh();
                 showMessage(NOTHING_SELECTED);
                 return;
             }
-            var menu = newScrollMenu("Selected");
-            for (var i = 0; i < q.size(); i++) {
-                var s = Library.getQueued(q[i]);
-                if (s != null) {
-                    menu.addItem(new ScrollItem(q[i], q[i] + " " + s["t"], s["m"] + " min · untick to remove", true, true));
-                }
-            }
+            menu.addItem(new ScrollItem(:sync, "Download now", "Uses Wi-Fi", false, false));
             WatchUi.pushView(menu, new QueueDelegate(self), WatchUi.SLIDE_LEFT);
-        } else if (id == :sync) {
-            if (Library.queueCodes().size() == 0) {
-                showMessage(NOTHING_SELECTED);
-            } else {
-                Communications.startSync();
-            }
         }
+    }
+
+    // "Download now" at the bottom of the Selected list. The watch comes
+    // back to the screen it left, so leave the Selected list first, and Get
+    // sermons too when it was opened from the sermons list: the new
+    // downloads show there.
+    function download() as Void {
+        if (Library.queueCodes().size() == 0) {
+            showMessage(NOTHING_SELECTED);
+            return;
+        }
+        WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        if (_fromList) {
+            WatchUi.popView(WatchUi.SLIDE_IMMEDIATE);
+        }
+        Communications.startSync();
     }
 }
 
@@ -193,11 +222,21 @@ class GroupBrowser {
 
     function onGroups(groups as Array) as Void {
         var menu = new WatchUi.Menu2({:title => _title});
+        var rows = 0;
         for (var i = 0; i < groups.size(); i++) {
-            var g = groups[i] as Dictionary;
+            var g = groups[i];
+            // Skip malformed entries rather than crash on a bad catalog.
+            // Pages are limited to 1-20 (the largest group has 7).
+            if (!(g instanceof Dictionary) || !(g["label"] instanceof String)
+                    || !(g["n"] instanceof Number) || !(g["p"] instanceof Number)
+                    || (g["p"] as Number) < 1 || (g["p"] as Number) > 20
+                    || !Library.isSafeKey(g["k"])) {
+                continue;
+            }
             menu.addItem(new WatchUi.MenuItem(g["label"] as String, g["n"] + " sermons", g, null));
+            rows++;
         }
-        WatchUi.switchToView(menu, new GroupDelegate(_root, _prefix), WatchUi.SLIDE_LEFT);
+        showLoaded(menu, rows, new GroupDelegate(_root, _prefix));
     }
 }
 
@@ -224,15 +263,21 @@ class GroupDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     function onLoaded(list as Array) as Void {
-        var menu = newScrollMenu(_label);
+        var menu = new ScrollMenu(_label);
+        var rows = 0;
         for (var i = 0; i < list.size(); i++) {
-            var s = list[i] as Dictionary;
+            var s = list[i];
+            if (!(s instanceof Dictionary) || !Library.isValidCode(s["c"]) || !(s["t"] instanceof String)
+                    || !(s["p"] instanceof String) || !(s["m"] instanceof Number)) {
+                continue;  // malformed catalog entry
+            }
             var code = s["c"] as String;
             var onWatch = Library.isOnWatch(code);
             var sub = onWatch ? "On watch" : s["p"] + " · " + s["m"] + " min";
-            menu.addItem(new ScrollItem(s, code + " " + s["t"], sub, true, onWatch || Library.isQueued(code)));
+            menu.addItem(new ScrollItem(s, Library.label(code, s), sub, true, onWatch || Library.isQueued(code)));
+            rows++;
         }
-        WatchUi.switchToView(menu, new SermonPickDelegate(_root), WatchUi.SLIDE_LEFT);
+        showLoaded(menu, rows, new SermonPickDelegate(_root));
     }
 }
 
@@ -275,13 +320,17 @@ class QueueDelegate extends WatchUi.Menu2InputDelegate {
     }
 
     function onSelect(item as WatchUi.MenuItem) as Void {
+        if (item.getId() == :sync) {
+            _root.download();
+            return;
+        }
         var box = item as ScrollItem;
         var code = box.getId() as String;
         if (box.toggle()) {
             // Re-ticked after unticking: the queued details were deleted, so
-            // it has to be picked again from the year list.
+            // it has to be picked again from the catalog lists.
             box.setOn(false);
-            showMessage("Pick it again under Browse");
+            showMessage("Pick it again to add it back");
         } else {
             Library.dequeue(code);
         }

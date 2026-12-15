@@ -4,6 +4,6 @@ catalog/out/
 site/
 node_modules/
 .wrangler/
-# Personal icon (third-party branding): kept local, not published
+# Local-only FR970 icon override (now the same portrait as the published icon, which is used with permission from the rights holder)
 watch/resources-fr970/
 dist/

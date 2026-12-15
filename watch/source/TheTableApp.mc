@@ -21,17 +21,17 @@ class TheTableApp extends Application.AudioContentProviderApp {
 
     // Opened from the music player: the sermons on the watch.
     function getPlaybackConfigurationView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
-        var m = buildMySermonsMenu();
+        var m = new MySermonsMenu();
         return [m, new MySermonsDelegate(m)];
     }
 
     // Opened from "Add music": browse and pick sermons to download.
     function getSyncConfigurationView() as [WatchUi.Views] or [WatchUi.Views, WatchUi.InputDelegates] {
         var m = buildGetSermonsMenu();
-        return [m, new GetSermonsDelegate(m)];
+        return [m, new GetSermonsDelegate(m, false)];
     }
 
     function getProviderIconInfo() as Media.ProviderIconInfo? {
-        return new Media.ProviderIconInfo(Rez.Drawables.LauncherIcon, 0xC8A04A);
+        return new Media.ProviderIconInfo(Rez.Drawables.LauncherIcon, Layout.ACCENT);
     }
 }

@@ -38,9 +38,11 @@ class SermonIterator extends Media.ContentIterator {
 
     private var _codes as Array<String>;
     private var _i as Number = 0;
+    private var _album as String;  // loaded once, not on every track lookup
 
     function initialize() {
         ContentIterator.initialize();
+        _album = Library.appName();
         Library.reconcile();
         _codes = Library.libCodes();
         var cur = Library.currentCode();
@@ -55,24 +57,23 @@ class SermonIterator extends Media.ContentIterator {
             return null;
         }
         var s = Library.getSermon(_codes[i]);
-        if (s == null) {
+        var ref = Library.refFor(s);
+        if (ref == null) {
             return null;
         }
-        var ref = new Media.ContentRef(s["id"], Media.CONTENT_TYPE_AUDIO);
-        var obj;
-        try {
-            obj = Media.getCachedContentObj(ref);
-        } catch (e) {
+        s = s as Dictionary;
+        var obj = Library.cachedObj(ref);
+        if (obj == null) {
             return null;  // file was removed from the watch's media storage
         }
         var md = obj.getMetadata();
-        md.title = s["t"] as String;
-        md.artist = _codes[i] + " · " + (s["p"] as String);
-        md.album = "The Table";
+        md.title = Library.str(s["t"]);
+        md.artist = _codes[i] + " · " + Library.str(s["p"]);
+        md.album = _album;
         if (!active) {
             return new Media.Content(ref, md);
         }
-        var start = (s["done"] == true) ? 0 : s["pos"] as Number;
+        var start = (s["done"] == true) ? 0 : Library.num(s["pos"], 0);
         return new Media.ActiveContent(ref, md, start);
     }
 

@@ -1,5 +1,6 @@
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Math;
 import Toybox.System;
 import Toybox.Timer;
 import Toybox.WatchUi;
@@ -10,6 +11,8 @@ import Toybox.WatchUi;
 // Sizes follow each watch's fonts and screen (218 to 486 pixels wide), so
 // the same menus fit every supported music watch.
 module Layout {
+    const ACCENT = 0xC8A04A;  // gold used for ticks and the provider icon
+
     // Scale a length designed for the 454-pixel FR970 screen.
     function px(n as Number) as Number {
         var v = n * System.getDeviceSettings().screenWidth / 454;
@@ -20,23 +23,58 @@ module Layout {
         return System.getDeviceSettings().screenShape == System.SCREEN_SHAPE_ROUND;
     }
 
-    // Left/right text margin: round screens need more room at the edges.
+    // Gap kept between text and the edge of the screen.
+    function edgeMargin() as Number {
+        return px(12);
+    }
+
+    // Left/right text margin for menu rows: round screens need more room.
     function margin() as Number {
-        return isRound() ? px(36) : px(12);
+        return isRound() ? px(36) : edgeMargin();
+    }
+
+    // Width available to a line of text spanning screen rows top..top+height.
+    // On a round screen that is the circle's width at whichever edge of the
+    // text is farther from the centre (works above and below the middle).
+    function textWidthAt(top as Number, height as Number) as Number {
+        var w = System.getDeviceSettings().screenWidth;
+        if (!isRound()) {
+            return w - 2 * edgeMargin();
+        }
+        var r = w / 2;
+        var dyTop = r - top;
+        var dyBottom = top + height - r;
+        var dy = dyTop > dyBottom ? dyTop : dyBottom;
+        if (dy < 0) {
+            dy = 0;
+        } else if (dy > r) {
+            dy = r;
+        }
+        return (2 * Math.sqrt(r * r - dy * dy)).toNumber() - 2 * edgeMargin();
     }
 }
 
-function newScrollMenu(title as String) as WatchUi.CustomMenu {
-    var sub = Graphics.getFontHeight(Graphics.FONT_XTINY);
-    var pad = Layout.px(16);
-    return new WatchUi.CustomMenu(Graphics.getFontHeight(Graphics.FONT_TINY) + sub + pad, Graphics.COLOR_BLACK, {
-        :title => new MenuTitle(title),
-        :focusItemHeight => Graphics.getFontHeight(Graphics.FONT_SMALL) + sub + pad * 2
-    });
+// A menu of ScrollItem rows under a MenuTitle.
+class ScrollMenu extends WatchUi.CustomMenu {
+    function initialize(title as String) {
+        var sub = Graphics.getFontHeight(Graphics.FONT_XTINY);
+        var pad = Layout.px(16);
+        CustomMenu.initialize(Graphics.getFontHeight(Graphics.FONT_TINY) + sub + pad, Graphics.COLOR_BLACK, {
+            :title => new MenuTitle(title),
+            :focusItemHeight => Graphics.getFontHeight(Graphics.FONT_SMALL) + sub + pad * 2
+        });
+    }
 }
 
+// Menu title. The CustomMenu title area sits at the top of the screen, so its
+// rows are screen rows. Uses the largest font that fits the screen width at
+// that height (narrower on round screens); if even the smallest is too wide,
+// the text is shortened with "...". Worked out on the first draw only, since
+// the marquee redraws the menu every 80 ms.
 class MenuTitle extends WatchUi.Drawable {
     private var _text as String;
+    private var _shown as String?;
+    private var _font as Graphics.FontDefinition = Graphics.FONT_XTINY;
 
     function initialize(text as String) {
         Drawable.initialize({});
@@ -44,9 +82,44 @@ class MenuTitle extends WatchUi.Drawable {
     }
 
     function draw(dc as Graphics.Dc) as Void {
+        if (_shown == null) {
+            fit(dc);
+        }
         dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_TRANSPARENT);
-        dc.drawText(dc.getWidth() / 2, dc.getHeight() / 2, Graphics.FONT_SMALL, _text,
+        dc.drawText(dc.getWidth() / 2, dc.getHeight() / 2, _font, _shown as String,
             Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+
+    private function fit(dc as Graphics.Dc) as Void {
+        var fonts = [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY];
+        for (var i = 0; i < fonts.size(); i++) {
+            var fh = dc.getFontHeight(fonts[i]);
+            var room = Layout.textWidthAt(dc.getHeight() / 2 - fh / 2, fh);
+            if (dc.getTextWidthInPixels(_text, fonts[i]) <= room || i == fonts.size() - 1) {
+                _font = fonts[i];
+                _shown = shorten(dc, _text, fonts[i], room);
+                return;
+            }
+        }
+    }
+
+    // text, or as much of it as fits followed by "..." (plain full stops: the
+    // ellipsis character is not in every watch font).
+    private function shorten(dc as Graphics.Dc, text as String, font as Graphics.FontDefinition, room as Number) as String {
+        if (dc.getTextWidthInPixels(text, font) <= room) {
+            return text;
+        }
+        for (var n = text.length() - 1; n > 0; n--) {
+            var cut = text.substring(0, n) as String;
+            if ((cut.substring(n - 1, n) as String).equals(" ")) {
+                continue;  // don't leave a space before the dots
+            }
+            var s = cut + "...";
+            if (dc.getTextWidthInPixels(s, font) <= room) {
+                return s;
+            }
+        }
+        return "...";
     }
 }
 
@@ -69,7 +142,6 @@ class ScrollItem extends WatchUi.CustomMenuItem {
     function isOn() as Boolean { return _on; }
     function setOn(on as Boolean) as Void { _on = on; WatchUi.requestUpdate(); }
     function toggle() as Boolean { setOn(!_on); return _on; }
-    function setSub(sub as String?) as Void { _sub = sub; WatchUi.requestUpdate(); }
 
     function draw(dc as Graphics.Dc) as Void {
         var w = dc.getWidth();
@@ -83,7 +155,7 @@ class ScrollItem extends WatchUi.CustomMenuItem {
             var by = (h - size) / 2;
             var r = Layout.px(5);
             dc.setPenWidth(Layout.px(3));
-            dc.setColor(_on ? 0xC8A04A : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
+            dc.setColor(_on ? Layout.ACCENT : Graphics.COLOR_LT_GRAY, Graphics.COLOR_TRANSPARENT);
             if (_on) {
                 dc.fillRoundedRectangle(left, by, size, size, r);
                 dc.setColor(Graphics.COLOR_BLACK, Graphics.COLOR_TRANSPARENT);

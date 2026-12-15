@@ -46,10 +46,11 @@ class SermonSync extends Communications.SyncDelegate {
             if (_current != null && Library.isValidHash(_current["h"])) {
                 break;
             }
+            // Bad audio id from the catalog, or its saved details are
+            // missing: it can never download, so drop it from the queue
+            // instead of failing every sync.
+            Library.dequeue(_todo[_index]);
             if (_current != null) {
-                // Bad audio id from the catalog: it can never download, so
-                // drop it from the queue instead of failing every sync.
-                Library.dequeue(_todo[_index]);
                 _failed++;
             }
             _index++;
