@@ -1,6 +1,6 @@
 <?xml version="1.0"?>
 <iq:manifest xmlns:iq="http://www.garmin.com/xml/connectiq" version="3">
-    <iq:application id="f9cfb3b9365a45c1b78a282865ef45cc" type="audio-content-provider-app" name="@Strings.AppName" entry="TheTableApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="3.1.0">
+    <iq:application id="90cca0c8c5a64848afd47739a465acc5" type="audio-content-provider-app" name="@Strings.AppName" entry="TheTableApp" launcherIcon="@Drawables.LauncherIcon" minApiLevel="3.1.0">
         <iq:products>
             <iq:product id="approachs50"/>
             <iq:product id="approachs7042mm"/>
